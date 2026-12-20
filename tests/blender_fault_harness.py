@@ -1,20 +1,57 @@
 # SPDX-License-Identifier: Apache-2.0
 """Actual Blender scene mutations used by the pipeline fault tests."""
 import argparse
+import hashlib
+import importlib.util
 import json
+from pathlib import Path
 import sys
+
+sys.dont_write_bytecode = True
 
 def phase(name, **details):
  print('HML_PHASE '+json.dumps({'phase':name,**details},sort_keys=True),flush=True)
 
 phase('script_started')
+parser = argparse.ArgumentParser()
+parser.add_argument('--input', required=True)
+parser.add_argument('--output', required=True)
+parser.add_argument('--package-directory', required=True, type=Path)
+parser.add_argument('--runtime-manifest-sha256', required=True)
+a = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
+
+# Load only the package identified by the host test, using the same isolated
+# import pattern as the installed Blender entry point.
+package_directory = a.package_directory.resolve(strict=True)
+manifest = package_directory / 'resources/runtime-manifest.json'
+if hashlib.sha256(manifest.read_bytes()).hexdigest() != a.runtime_manifest_sha256:
+ raise ImportError('fault harness runtime manifest identity mismatch')
+initializer = package_directory / '__init__.py'
+existing = sys.modules.get('humanmotionlib')
+if existing is not None:
+ existing_file = getattr(existing, '__file__', None)
+ if not existing_file or Path(existing_file).resolve() != initializer:
+  raise ImportError('a conflicting humanmotionlib package is already loaded in Blender')
+else:
+ spec = importlib.util.spec_from_file_location('humanmotionlib', initializer,
+                                              submodule_search_locations=[str(package_directory)])
+ if spec is None or spec.loader is None:
+  raise ImportError(f'could not load identified humanmotionlib package from {package_directory}')
+ package = importlib.util.module_from_spec(spec)
+ sys.modules['humanmotionlib'] = package
+ try:
+  spec.loader.exec_module(package)
+ except BaseException:
+  del sys.modules['humanmotionlib']
+  raise
+from humanmotionlib.package_resources import verify_runtime_integrity
+verify_runtime_integrity()
 from mathutils import Matrix,Vector
 import bpy
 from humanmotionlib.blender_backend import SkeletonBackend,matrix
 from humanmotionlib.prepared import read_prepared,write_json
 
-parser=argparse.ArgumentParser();parser.add_argument('--input',required=True);parser.add_argument('--output',required=True)
-a=parser.parse_args(sys.argv[sys.argv.index('--')+1:]);p=read_prepared(a.input)
+p=read_prepared(a.input)
 phase('input_loaded',prepared_sha256=p['content_sha256'])
 backend=SkeletonBackend(p)
 

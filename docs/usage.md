@@ -425,6 +425,160 @@ work and containment and never follows links to their targets.
 
 ### Consumer-authored movement
 
+### Posture source authoring
+
+The v2 envelope accepts a complete `skeleton-posture-motion/v1` definition.
+The v1 envelope remains available for diagnostic definitions and variants.
+Posture constraints describe targets, while `tracks` contain independently
+authored anatomical actions. Do not write a channel owned by a constraint or
+the planted stance. Widths in meters refer to the selected stature directly.
+Preset and anatomical-ratio widths use the scaled profile. Directions use
+world, initial, torso or previous-key-pose axes. The latter uses the initial
+frame for its first key and the preceding authored key's torso orientation
+for each later key. Explicit vectors must be unit length.
+
+The following project-authored benchmark generates five count keys. Its
+parameters describe test inputs, and carry no exercise recommendation.
+
+```python
+def posture_squat_source(peak_deg):
+    from math import pi, sin
+
+    if isinstance(peak_deg, bool) or not 0 < peak_deg <= 60:
+        raise ValueError("This benchmark accepts a depth in (0, 60].")
+    depths = [0, peak_deg / 2, peak_deg, peak_deg / 2, 0]
+
+    def keys(values):
+        return [{"beat": beat, "value": value} for beat, value in enumerate(values)]
+
+    tracks = []
+    for channel, values in [
+        ("pelvis.pitch", [25 * d / 90 for d in depths]),
+        ("lumbar.flexion", [10 * d / 90 for d in depths]),
+        *[(f"ankle.{side}.dorsiflexion", [20 * sin(pi * d / 120) for d in depths])
+          for side in ("L", "R")],
+    ]:
+        tracks.append({"channel": channel, "easing": "ease_in_out", "keys": keys(values)})
+    return {
+        "format": "hml-consumer-motion/v2",
+        "materials": [],
+        "motion": {
+            "schema_version": 1, "kind": "skeleton-posture-motion",
+            "format": "skeleton-posture-motion/v1", "id": "consumer-posture-squat",
+            "description": "Authored planted posture benchmark.",
+            "profile": "adult-reference-v1", "license": "CC-BY-4.0",
+            "provenance": {
+                "kind": "authored", "license": "CC-BY-4.0", "sources": [],
+                "rationale": "Project-authored benchmark with neutral packaged base.",
+                "changes": "Geometric depth and supporting action keys.",
+            },
+            "duration_beats": 4,
+            "controls": ["pelvis", "torso", "head_neck", "arm_L", "arm_R", "leg_L", "leg_R"],
+            "rest_policy": {"policy": "base", "base_fixture": "neutral"},
+            "world_root": {"mode": "identity", "translation_m": [0, 0, 0],
+                           "orientation": [1, 0, 0, 0], "clearance_h": 0},
+            "procedural": {"noise": False, "follow_through": False},
+            "tracks": tracks,
+            "posture": {
+                "stance": {"width": {"kind": "preset", "value": "shoulder_width"},
+                           "toe_out_deg": {"L": 12, "R": 12},
+                           "contact": "flat", "knee_tracking": True},
+                "constraints": [
+                    {"id": "arms-forward", "kind": "arm_direction", "side": "bilateral",
+                     "frame": "world", "easing": "ease_in_out",
+                     "keys": [{"beat": 0, "value": "forward"}]},
+                    {"id": "elbows-straight", "kind": "elbow_flexion", "side": "bilateral",
+                     "easing": "ease_in_out", "keys": [{"beat": 0, "value": 0}]},
+                    {"id": "depth", "kind": "geometric_knee_flexion", "side": "bilateral",
+                     "easing": "ease_in_out", "keys": keys(depths)},
+                ],
+            },
+        },
+    }
+```
+
+Pass the returned mapping as `motion` to `prepare` with an explicit workspace
+and output. Trial A uses 60 degrees at 48 BPM, giving 29 positions. The
+documented v1 `shallow_squat_source(60)` below instead scales anatomical
+actions. Its depth and the geometric target have different meanings.
+
+With `posture_squat_source` defined above, the following example prepares and
+constructs the scene in a caller-owned workspace. Set `workspace` to an
+existing absolute directory and use fresh run names for each invocation.
+
+```python
+from pathlib import Path
+from humanmotionlib.api import prepare, render
+
+workspace = Path("/absolute/caller/workspace")
+trial = prepare(workspace=workspace,
+                output="build/posture-demo_r1_user_try-1_prepare/input.json",
+                motion=posture_squat_source(60), stature=1.70, bpms=(48,))
+scene = render(trial, workspace=workspace,
+               output="build/posture-demo_r1_user_try-1_construct", images=False)
+```
+
+For Trial B, call `posture_squat_source(45)` with `bpms=(60,)` and fresh
+output paths. Set `images=True` to produce images during construction, or use
+the documented `render_only` option with an existing constructed scene.
+
+### Comparing world and torso arm directions
+
+This authored two-beat example keeps the same hip-width planted stance and
+lumbar action in both requests. Only the arm reference changes. At beat 1 the
+torso-relative forward direction follows the 20-degree lumbar action. The world
+direction remains horizontal. At 60 BPM each request has 11 animation positions.
+
+```python
+def torso_reference_source(frame):
+    if frame not in ("world", "torso"):
+        raise ValueError("Choose world or torso.")
+    document = posture_squat_source(60)
+    motion = document["motion"]
+    motion["id"] = "torso-reference-" + frame
+    motion["description"] = "Authored torso reference comparison."
+    motion["provenance"]["changes"] = "Two-beat torso reference comparison."
+    motion["duration_beats"] = 2
+    motion["tracks"] = [{
+        "channel": "lumbar.flexion", "easing": "ease_in_out",
+        "keys": [{"beat": b, "value": v} for b, v in enumerate((0, 20, 0))],
+    }]
+    posture = motion["posture"]
+    posture["stance"]["width"] = {"kind": "preset", "value": "hip_width"}
+    posture["stance"]["toe_out_deg"] = {"L": 0, "R": 0}
+    posture["constraints"][0]["frame"] = frame
+    posture["constraints"][2]["keys"] = [{"beat": 0, "value": 0}]
+    return document
+```
+
+For example, pass `torso_reference_source("world")` and
+`torso_reference_source("torso")` separately to `prepare` at 60 BPM.
+Use distinct output paths. Width variants can be authored by replacing
+`stance.width` with `{"kind": "preset", "value": "feet_together"}` or
+`{"kind": "preset", "value": "wide"}`, an absolute distance such as
+`{"kind": "absolute-m", "value": 0.35}`, or
+`{"kind": "anatomical-ratio", "relative_to": "hip_width", "value": 1.5}`.
+Toe-out is independently signed per side. Feasibility depends on stature,
+mobility and balance. A competing action track and a direction or flexion
+constraint cannot own the same channel. Use separate L and R constraints for
+independent arms and supply the required reference on each direction.
+
+For the asymmetric heading control, set
+`document["motion"]["posture"]["stance"]["toe_out_deg"] = {"L": 6, "R": 12}`
+on a fresh request. To author one arm, set the direction constraint's
+`side` to `"L"` and add a separate constraint with a unique ID and
+`side="R"`. Each direction needs its own `frame`. Replacing a unilateral
+constraint with a bilateral one while retaining the other writer is rejected.
+
+Preparation checks exact delivery events, their midpoints and a bounded dense
+host grid. The sealed snapshot retains the submitted document, resolved source,
+base lineage, derived contacts and worst measured residuals. Host replay
+reconstructs these records from the installed resources before rendering.
+The supervised backend receives the host-validated content identity and checks
+it again before constructing the scene. Host measurements describe canonical
+kinematics and approximate static support. Native surface measurements and
+human visual acceptance remain separate verification steps.
+
 `prepare` accepts one optional `motion` argument as a mapping or a local
 `.yaml`, `.yml`, or `.json` path. A complete document uses the existing
 `skeleton-diagnostic/v1` schema. A `skeleton-motion-variant/v1` document
@@ -598,3 +752,41 @@ The package and import namespace is `humanmotionlib`; the command name is
 
 Version `0.2.0` marks the change to the installable distribution and import
 namespace. The package does not provide a `tools` import compatibility alias.
+
+## Selected posture preview measurements
+
+The development preview evaluates only the selected Trial A samples and
+matched legacy counts. Geometric knee flexion is the angle between the
+femur-to-knee and knee-to-talus vectors. The anatomical knee action is solved
+separately using the canonical rollback and tracking model. Arm direction is
+measured from the humeral center to the elbow center. Contact displacement is
+measured in meters against each fixed heel and forefoot witness. Foot heading
+uses the neutral landmark azimuth correction.
+
+Selected checks use canonical host FK, action and coupling measurements,
+rigid lengths, primitive floor bounds and the current 16-region weighted COM
+over the measured support hull. Static balance is approximate plausibility
+using reference, male and female mass weights. The development preview does
+not establish native Blender geometry, mesh conformity, dense continuity,
+clinical safety or human visual acceptance. The legacy comparison retains
+anatomical knee targets and its original contact construction.
+
+### Posture evidence in Python
+
+For v2 sources, each `PoseSample` exposes `requested_actions` for the
+authored anatomical tracks and `actions` for the solved anatomical channels.
+`posture_constraints` contains the independently measured targets for that
+sample. Each record identifies the constraint, side, body groups, target kind,
+reference and comparison frames, requested and measured values, residual,
+tolerance, units and status. Direction vectors are dimensionless and their
+angular residuals are in degrees. Lengths and contact displacements are in
+meters. The `consumer_motion` validation summary reports the worst residuals
+and their beats over the checked times.
+
+`to_dict()` returns a detached JSON-compatible projection. The additional pose
+fields are omitted for v1 and packaged diagnostics. A failed required
+constraint raises `GenerationError` with code `source-validation` before
+output creation. Inspect `details` for the reason, source, field, constraint,
+beat and available requested and measured values. A successful host preflight
+provides kinematic evidence. Native geometry and visual acceptance remain
+separate verification stages.

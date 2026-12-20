@@ -1,0 +1,527 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://humanmotionlib.example/schema/consumer-posture.schema.json",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": "hml-consumer-motion/v2"
+    },
+    "motion": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license": {
+          "const": "CC-BY-4.0"
+        },
+        "provenance": {
+          "$ref": "https://humanmotionlib.example/schema/common.schema.json#/$defs/provenance"
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "pelvis",
+              "torso",
+              "head_neck",
+              "arm_L",
+              "arm_R",
+              "leg_L",
+              "leg_R"
+            ]
+          },
+          "uniqueItems": true
+        },
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "channel": {
+                "type": "string",
+                "minLength": 1
+              },
+              "easing": {
+                "enum": [
+                  "linear",
+                  "ease_in_out",
+                  "half_wave"
+                ]
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "beat": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "value": {
+                      "type": "number",
+                      "minimum": -1e+100,
+                      "maximum": 1e+100
+                    }
+                  },
+                  "required": [
+                    "beat",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "channel",
+              "easing",
+              "keys"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0
+        },
+        "world_root": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "const": "identity"
+            },
+            "translation_m": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -1e+100,
+                "maximum": 1e+100
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "orientation": {
+              "$ref": "https://humanmotionlib.example/schema/common.schema.json#/$defs/quaternion"
+            },
+            "clearance_h": {
+              "const": 0
+            }
+          },
+          "required": [
+            "mode",
+            "translation_m",
+            "orientation",
+            "clearance_h"
+          ],
+          "additionalProperties": false
+        },
+        "procedural": {
+          "type": "object",
+          "properties": {
+            "noise": {
+              "const": false
+            },
+            "follow_through": {
+              "const": false
+            }
+          },
+          "required": [
+            "noise",
+            "follow_through"
+          ],
+          "additionalProperties": false
+        },
+        "kind": {
+          "const": "skeleton-posture-motion"
+        },
+        "format": {
+          "const": "skeleton-posture-motion/v1"
+        },
+        "duration_beats": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256
+        },
+        "rest_policy": {
+          "type": "object",
+          "properties": {
+            "policy": {
+              "const": "base"
+            },
+            "base_fixture": {
+              "const": "neutral"
+            }
+          },
+          "required": [
+            "policy",
+            "base_fixture"
+          ],
+          "additionalProperties": false
+        },
+        "posture": {
+          "type": "object",
+          "properties": {
+            "stance": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "preset"
+                        },
+                        "value": {
+                          "enum": [
+                            "feet_together",
+                            "hip_width",
+                            "shoulder_width",
+                            "wide"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "absolute-m"
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1e+100
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "anatomical-ratio"
+                        },
+                        "relative_to": {
+                          "enum": [
+                            "hip_width",
+                            "shoulder_width"
+                          ]
+                        },
+                        "value": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1e+100
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "relative_to",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "toe_out_deg": {
+                  "type": "object",
+                  "properties": {
+                    "L": {
+                      "type": "number",
+                      "minimum": -1e+100,
+                      "maximum": 1e+100
+                    },
+                    "R": {
+                      "type": "number",
+                      "minimum": -1e+100,
+                      "maximum": 1e+100
+                    }
+                  },
+                  "required": [
+                    "L",
+                    "R"
+                  ],
+                  "additionalProperties": false
+                },
+                "contact": {
+                  "const": "flat"
+                },
+                "knee_tracking": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "width",
+                "toe_out_deg",
+                "contact",
+                "knee_tracking"
+              ],
+              "additionalProperties": false
+            },
+            "constraints": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                      },
+                      "kind": {
+                        "const": "arm_direction"
+                      },
+                      "side": {
+                        "enum": [
+                          "L",
+                          "R",
+                          "bilateral"
+                        ]
+                      },
+                      "easing": {
+                        "enum": [
+                          "linear",
+                          "ease_in_out",
+                          "half_wave"
+                        ]
+                      },
+                      "keys": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 256
+                            },
+                            "value": {
+                              "oneOf": [
+                                {
+                                  "enum": [
+                                    "down",
+                                    "forward",
+                                    "side",
+                                    "overhead"
+                                  ]
+                                },
+                                {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number",
+                                    "minimum": -1e+100,
+                                    "maximum": 1e+100
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "frame": {
+                        "enum": [
+                          "world",
+                          "initial",
+                          "torso",
+                          "previous_key_pose"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "side",
+                      "easing",
+                      "keys",
+                      "frame"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                      },
+                      "kind": {
+                        "const": "elbow_flexion"
+                      },
+                      "side": {
+                        "enum": [
+                          "L",
+                          "R",
+                          "bilateral"
+                        ]
+                      },
+                      "easing": {
+                        "enum": [
+                          "linear",
+                          "ease_in_out",
+                          "half_wave"
+                        ]
+                      },
+                      "keys": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 256
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": -1e+100,
+                              "maximum": 1e+100
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "side",
+                      "easing",
+                      "keys"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                      },
+                      "kind": {
+                        "const": "geometric_knee_flexion"
+                      },
+                      "side": {
+                        "enum": [
+                          "L",
+                          "R",
+                          "bilateral"
+                        ]
+                      },
+                      "easing": {
+                        "enum": [
+                          "linear",
+                          "ease_in_out",
+                          "half_wave"
+                        ]
+                      },
+                      "keys": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "beat": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 256
+                            },
+                            "value": {
+                              "type": "number",
+                              "minimum": -1e+100,
+                              "maximum": 1e+100
+                            }
+                          },
+                          "required": [
+                            "beat",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "kind",
+                      "side",
+                      "easing",
+                      "keys"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "stance",
+            "constraints"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schema_version",
+        "id",
+        "description",
+        "license",
+        "provenance",
+        "profile",
+        "controls",
+        "tracks",
+        "world_root",
+        "procedural",
+        "kind",
+        "format",
+        "duration_beats",
+        "rest_policy",
+        "posture"
+      ],
+      "additionalProperties": false
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "$ref": "https://humanmotionlib.example/schema/consumer-motion.schema.json#/$defs/clearance"
+      }
+    }
+  },
+  "required": [
+    "format",
+    "motion",
+    "materials"
+  ],
+  "additionalProperties": false
+}

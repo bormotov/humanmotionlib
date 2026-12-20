@@ -1237,3 +1237,126 @@ the command arguments. No writer selects a workspace from the current directory.
 | `python tools/review_pack.py ...` | `hml review-pack ...` |
 | `python tools/check_host.py --check-environment` | `hml check-environment` |
 | `tools.<module>` | `humanmotionlib.<module>` |
+
+## Posture acceptance and review
+
+After the pre-freeze audit and candidate identity checks, stage the documented
+public factories and acceptance driver into an independent caller directory.
+Use the candidate's isolated Python environment. The driver rejects checkout
+import paths and installed packages inside the checkout. Set the variables to
+absolute paths and use a fresh workspace for each role and attempt.
+
+```sh
+python tools/posture_acceptance.py --stage-guide docs/usage.md "$CALLER/guide.py"
+cp tools/posture_acceptance.py "$CALLER/acceptance.py"
+"$CANDIDATE_PYTHON" -I "$CALLER/acceptance.py" \
+  --workspace "$CALLER" --guide "$CALLER/guide.py" --checkout "$CHECKOUT" \
+  --preview "$PREVIEW_INPUT" --render
+```
+
+The driver prepares A/A2/B and both torso variants through the public API,
+checks timeline counts, compares canonical A/A2 values, decoded RGBA pixels
+and native evaluated sample trees, and compares A with the accepted preview.
+It records source and output identities in `posture-acceptance.json`. Run
+`--host-matrix` in a separate fresh workspace to prepare and independently
+verify the four motions at
+1.50, 1.70 and 1.90 m and the legacy 60/45/90-degree inputs at 1.70 m.
+Each case runs the installed `verify-skeleton --transforms-only --dense` in
+an isolated interpreter process and records the report hash. The caller's
+`build/` contains fresh sibling runs. Use `--role reviewer --attempt N` for
+reviewer-owned runs, choosing an unused positive attempt number. This route
+does not render. Mirror, tempo, rejection and independent native
+checks remain part of the candidate verification plan.
+
+Add `--baselines` to the render invocation to include the documented v1
+60/45-degree inputs and the separate packaged 90-degree squat. The public
+renderer produces their full timelines. The review compiler selects the five
+count images for each baseline. Run each role in its own fresh caller workspace.
+
+Use the legacy diagonal route documented below for skeleton at 1.50 m, male
+at 1.70 m and female at 1.90 m. Verify each matching clean run with
+`verify-skeleton --acceptance-scope diagonal-v1 --numeric-only
+--selected-character CHARACTER`. The aggregate takes three
+`--diagonal-build CHARACTER=RUN` arguments and the skeleton run as
+`--input` and `--character-output`. Use `review-pack --acceptance-scope
+diagonal-v1` for its visual comparisons.
+
+For posture presentation, supply a hash-bound manifest with `scope=final`,
+`identity`, `limitations`, `verdicts`, the complete `images` and `expected`
+inventories, `residuals` and `media` jobs. Final fixture labels are a, a2, b,
+world, torso, v1-60, v1-45 and v1-90. A `detail` job uses the same paired count
+samples as a comparison and a `region` of shoulders, hips, knees or feet.
+An `annotated` job uses one source and `measurements` with source-projected
+`pixel`, `constraint_id`, `measured` and `value_unit` fields. Obtain values
+and positions from independent native geometry and the fixed scene projection.
+Include support/COM, stance, anchors, arms, elbows and knees. Transition
+overlays use three registered views in descent or ascent order. Keep the
+independently verified source reports and their identities linked in the
+manifest. The final index retains media links, source inventory, limitations
+and separate verdicts. Human Gate 2 remains pending until human review.
+
+Compile the review manifest from a JSON evidence file with `workspace`,
+`cases`, `annotations`, `identity`, `limitations` and `observations`.
+The cases use the driver's case entries including `prepared_path` and
+`images`. Observations come from the independent verifier and retain
+`source_id`, `beat`, units, bounds and measured values. Each annotation
+supplies `sample`, `path` and `measurements`; provide the fixed camera
+as `camera` to project each measurement's `world_point_m` to pixels.
+Include hash-bound verification reports under `identity.evidence` as
+`{"path": "...", "sha256": "..."}`.
+
+```sh
+python tools/posture_review.py "$EVIDENCE" "$MANIFEST" --compile
+python tools/posture_review.py "$MANIFEST" "$FRESH_REVIEW_RUN"
+```
+
+## Selected posture preview
+
+### Posture review from existing images
+
+`python tools/posture_review.py MANIFEST.json OUTPUT` assembles a fresh
+presentation directory from hash-checked, already rendered source views. It
+does not launch Blender. Input and output roots must be disjoint. Use the
+existing installed environment with Pillow and HumanMotionLib available.
+The manifest supplies `root`, `images`, `expected`, `media` and `residuals`.
+Each image has `fixture`, `character`, `view`, `beat`, `path` and `sha256`.
+Each expected key is a four-element array in that order, with a rational
+beat string. Paths are relative to the source root. Each media job supplies
+`kind`, `path` and `samples` containing those keys. Comparison jobs use
+`comparison` with matching before/after samples and `beats`. Overlay jobs
+use `overlay` with three registered views in temporal order. GIF jobs use
+`gif` with the exact interval in seconds as a fraction string. Include
+the terminal loop sample. The shared GIF helper rounds cumulative durations
+to centiseconds and verifies the decoded total against the 10 ms bound.
+
+The residual CSV retains requested and measured values, units, tolerance,
+status and worst beat from the verification record. The timing JSON records
+GIF checks. Use `tests.test_posture_review` for the small synthetic inventory,
+hash, link, overlay, comparison and timing controls. Final review requires
+independently verified native evidence and the complete linked pack.
+
+`posture_preview.py` is a checkout-only developer tool for the approved bounded
+preview. Run it with the candidate package installed in the audited environment.
+The input and render destinations must be separate fresh flat build runs. The
+wheel must match the installed package and its resource and implementation
+manifest.
+
+```sh
+python tools/posture_preview.py prepare --workspace "$PWD" \
+  --wheel "$CANDIDATE_WHEEL" --output build/add-motion-posture-constraints_r1_dev_try-1_preview-input
+python tools/posture_preview.py render --workspace "$PWD" \
+  --wheel "$CANDIDATE_WHEEL" \
+  --input build/add-motion-posture-constraints_r1_dev_try-1_preview-input/preview.json \
+  --output build/add-motion-posture-constraints_r1_dev_try-1_preview-render
+```
+
+The route evaluates the documented Trial A and matched legacy baseline at
+1.70 m and 48 BPM. It binds 29 primary and five baseline samples, the fixed
+front/side views, and skeleton/male/female resources to a private transport.
+The supervised factory-startup Blender process explicitly loads the selected
+package and validates the transport and character closure before constructing
+the scene. The image manifest records hashes for the 204 expected views.
+The ordinary public renderer rejects the private input before backend launch.
+This preview provides selected host-model checks and source images only.
+Dense validation, native geometry acceptance and human visual approval remain
+pending. Use a fresh sibling run name for every retry.

@@ -43,6 +43,14 @@ Preparation SHALL accept a packaged profile, optional stature, diagnostic fixtur
 - **AND** supplying both `motion` and `fixtures` fails as an invalid request before output creation
 - **AND** malformed consumer sources fail as source-validation errors with source/field details, rather than being treated as packaged fixture identifiers.
 
+#### Scenario: Prepare a posture motion through the existing API
+- **Verification:** installed API signature and import assertions, source representation cases, existing command regression and write/process interception.
+- **WHEN** an external application passes a supported v2 posture source to `prepare(motion=...)` with the ordinary explicit workspace, output, profile/stature and BPM options
+- **THEN** preparation returns its solved pose samples, requested and measured posture records, and exact timelines without probing Blender
+- **AND** the existing packaged-diagnostic `prepare-skeleton` command retains its current public API delegation and behavior; the prepared v2 file can enter the existing `run-blender` path
+- **AND** rendering that prepared result or file through the existing `render` signature uses the same solved samples for all selected characters and retains the existing supported construction and render-only modes
+- **AND** no extra step requiring private imports, changes to installed resources or Blender-specific code is necessary.
+
 ### Requirement: Results expose pose and exact playback context
 
 Both result types SHALL provide ordered pose samples and per-fixture, per-BPM static and animation timelines referencing those samples. Each timeline entry SHALL identify its sample, sequence frame index, exact beat and exact seconds at that BPM. Pose records SHALL expose solved pose data, body group controls, rest policy and contact intent with declared units and conventions.
@@ -55,6 +63,15 @@ Both result types SHALL provide ordered pose samples and per-fixture, per-BPM st
 - **AND** each full beat has at least two in-between samples and intervals no longer than 200 ms
 - **AND** the beat-2 sample reports seconds 2, 4/3, 1 and 2/3 respectively, rather than reusing the prepared sample's legacy 120-BPM timestamp
 - **AND** static and animation entries at a shared beat reference the same pose identity.
+
+#### Scenario: Read requested and achieved posture at a sampled beat
+- **Verification:** installed typed-field and numerical comparison against independently reconstructed stance, arm and geometric knee measurements.
+- **WHEN** a consumer prepares a posture motion that combines anatomical action targets and geometric posture targets
+- **THEN** its `PoseSample.requested_actions` identifies explicit anatomical action values evaluated at that beat, including applicable authored anatomical targets with expanded channel identifiers
+- **AND** its existing `PoseSample.actions` identifies the solved anatomical action values including constraint-owned channels
+- **AND** `PoseSample.posture_constraints` contains the measured evidence for every required spatial target and applicable derived stance and planted-contact target of that sample, each with identity, quantity meaning, reference frame, requested and achieved values, residual, tolerance and units
+- **AND** those collections contain no requested geometric angle masquerading as a solved action or an achieved measurement
+- **AND** the associated sealed `consumer_motion` validation record summarizes checked dense samples and their worst residuals separately from the delivered pose records.
 
 ### Requirement: Rendering returns complete validated image results
 
@@ -133,6 +150,15 @@ Public operations SHALL raise documented API exceptions for invalid requests, so
 - **AND** no API failure calls `sys.exit`, retries automatically, downloads a backend, launches a GUI or treats partial images as a successful result
 - **AND** cancellation terminates the owned child tree and preserves pending cleanup if termination is unconfirmed; `KeyboardInterrupt` is re-raised after cleanup.
 
+#### Scenario: Diagnose an unsatisfied required constraint
+- **Verification:** installed API negative cases and structured-error/projection checks with write/process interception, including dense-only failures.
+- **WHEN** a constrained motion has incompatible writers, an unreachable target, missing or ambiguous frame, unsupported combination, unsatisfied required constraint or contact loss
+- **THEN** preparation raises `GenerationError` with code `source-validation` and a documented `details.reason` distinguishing `conflicting-writer`, `unreachable-target`, `unresolved-reference`, `unsupported-combination`, `required-constraint-violation`, `required-contact-loss` and `solver-exhausted`
+- **AND** `details` identifies `source_id`, `field`, `body_groups`, `constraint`, `beat` and `sample_id` where applicable, with the exact rational beat also available for time-specific failures
+- **AND** available requested and measured values, residual, tolerance or applicable allowed range, quantity units and residual units are exposed without parsing message text
+- **AND** unavailable evidence is explicitly absent or null according to the documented error record, without invented achieved values or a success result
+- **AND** no output preparation or Blender launch occurs for a failing source, and a stale or falsified prepared source/solution/evidence presented to rendering instead produces `input-integrity` before backend work.
+
 ### Requirement: API execution preserves installation and workspace boundaries
 
 The API SHALL enforce explicit absolute workspace, write-containment, disjoint input/output, immutable-package and existing supervised-backend contracts. Resource and executable discovery SHALL remain independent of the invocation directory. Standalone calls SHALL retain fresh flat-run defaults. A narrow explicit matrix-destination binding SHALL permit generation into declared preparation and render content within one stable matrix result root; this binding SHALL not add a package, process or execution-plan protocol.
@@ -198,6 +224,13 @@ Results SHALL provide a documented JSON-compatible projection matching their typ
 - **AND** projected character/artifact/provenance records match typed values and all paths are absolute
 - **AND** modifying returned metadata cannot change request seals, package resources, prepared content or later rendering.
 
+#### Scenario: Project posture evidence without altering earlier callers
+- **Verification:** ordinary and posture-source portable result equality, JSON serialization, deep mutation and sealed artifact checks.
+- **WHEN** a caller serializes posture samples or modifies returned posture annotations
+- **THEN** the portable projection exposes the added requested-action and posture-constraint fields with the same values, canonical constraint ordering and exact sample joins as the typed results
+- **AND** modifying a returned target, measurement or dense summary does not change the prepared file or the evidence returned by a subsequent render
+- **AND** for packaged diagnostics and v1 consumer sources the new optional fields are absent from the portable projection, and pre-existing typed fields and values keep their documented meaning.
+
 ### Requirement: API integration preserves generation output and visual review
 
 The API integration SHALL preserve existing poses, controls, rest policies, contacts, units, mirroring, beat timing and fixed camera/floor/light. Independent review SHALL separate host-contract, real-backend/numeric and human evidence. Skeleton default, explicit and batch modes retain their agreement contract, with batch selection/semantics/integrity verified through host/source tests and live default/explicit pixel equivalence checked at H=1.50 m. New characters SHALL receive the design's independently generated diagonal comparison pack and explicit human visual approval before archive. The remaining live acceptance SHALL use skeleton H=1.50 m, male H=1.70 m and female H=1.90 m; API/CLI comparisons SHALL keep character and stature identical within each comparison. Historical pre-change Blender construction and rendered output SHALL NOT be required as a comparison oracle for this change. Native same-height all-character/batch pixel parity and same-character cross-stature comparisons SHALL be disclosed as unassessed in this reduced acceptance.
@@ -234,3 +267,22 @@ Rendering SHALL validate a nonempty unique selection of packaged characters, nor
 - **AND** receipt, script phases, metadata and successful outputs identify the same prepared and character render request
 - **AND** the backend performs integrity checks using only its standard-library/HML closure, not host YAML/schema dependencies
 - **AND** existing finite deadlines, cancellation, workspace confinement and no automatic retry/download contracts remain enforced for the whole request.
+
+### Requirement: Posture evidence describes comparable measured values
+
+Each delivered posture constraint record SHALL identify its required target and affected body groups and expose the requested and measured values in a common named frame, their residual against the required target or bound, applicable tolerance or allowed condition and units. Requested anatomical actions and requested geometric targets SHALL be explicitly distinguishable. The result SHALL retain exact pose and timeline sample joins for all characters.
+
+#### Scenario: Interpret an arm direction and geometric knee residual
+- **Verification:** public record contract, independent geometric measurement and reference-frame transformation tests.
+- **WHEN** the caller examines a posture sample with a vector direction target and a scalar geometric flexion target
+- **THEN** each record exposes `constraint_id`, `kind`, `side`, `body_groups`, `target_kind` (`anatomical-action` or `geometric-target`), `reference_frame`, `comparison_frame`, `requested`, `measured`, `residual`, `tolerance` or allowed range, `value_unit`, `residual_unit` and `status`
+- **AND** bound checks record the actual allowed condition and retain the declared signed or absolute residual semantics; an observed value that exceeds a required minimum is not treated as an out-of-tolerance target
+- **AND** for direction vectors, vector values are dimensionless and angular residuals and tolerances are in degrees; for scalar geometric angles, angle values and residuals are in degrees; for width and contact displacement, physical quantities and their resolved tolerances are in meters
+- **AND** previous-key evidence identifies the referenced key beats and the declared initial fallback when relevant to the interpolated target
+- **AND** derived required targets use stable identifiers and the dense summary identifies their worst residual beat with the same measurement semantics.
+
+#### Scenario: Preserve the distinction between preparation and acceptance
+- **Verification:** installed result inspection for preparation, construction without images, normal render and render-only.
+- **WHEN** successful preparation/render results expose a passing kinematic preflight for a v2 source
+- **THEN** those records identify host-model evidence, and do not claim independent evaluated-geometry, mesh, clinical or human visual acceptance
+- **AND** the existing generation numerical acceptance and visual acceptance fields keep their separate not-run/pending semantics until the corresponding verification gates.

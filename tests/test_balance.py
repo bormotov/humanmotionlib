@@ -93,7 +93,7 @@ class BalanceTests(unittest.TestCase):
         self.assertEqual(len(report['failures']),sum(c['status']!='pass' for c in sample['checks']))
 
     def test_dense_combined_report_retains_squat_assessments(self):
-        def sample_grid(fixture):
+        def sample_grid(fixture, bpms):
             return [0.,2.,4.] if fixture['id']=='squat' else [0.,fixture['duration_beats']]
         with patch('humanmotionlib.dense_verification.dense_beats',side_effect=sample_grid):
             report=audit_dense(self.sources)

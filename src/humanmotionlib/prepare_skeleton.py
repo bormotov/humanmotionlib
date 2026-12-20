@@ -35,8 +35,16 @@ def _prepare_sources(profile_id, sources, validation, stature=None, fixtures=Non
     sources["diagnostics"] = scale_meter_fields(sources["diagnostics"],height/reference_height)
     if consumer is not None:
         consumer = deepcopy(consumer)
-        consumer["snapshot"] = preflight_consumer_motion(
-            sources, consumer["resolved"]["id"], tuple(bpms), consumer["snapshot"])
+        if consumer["snapshot"]["document"].get("format") == "hml-consumer-motion/v2":
+            # V2 intent is expressed in physical meters at the requested stature.
+            # Packaged diagnostics retain their historical reference-height scaling.
+            sources["diagnostics"][-1] = deepcopy(consumer["resolved"])
+            from humanmotionlib.posture_preflight import preflight_posture
+            consumer["snapshot"] = preflight_posture(DiagnosticEvaluator(sources), consumer["resolved"],
+                                                       tuple(bpms), consumer["snapshot"])
+        else:
+            consumer["snapshot"] = preflight_consumer_motion(
+                sources, consumer["resolved"]["id"], tuple(bpms), consumer["snapshot"])
     evaluator = DiagnosticEvaluator(sources)
     samples,plans = [],{}
     fixture_ids = {f['id'] for f in sources['diagnostics']}
@@ -62,6 +70,9 @@ def _prepare_sources(profile_id, sources, validation, stature=None, fixtures=Non
                             'contacts':solved['contacts'],'frames':solved['frames'],'guides':solved['guides'],
                             'fk_deltas':to_deltas(sources['profile'],solved['frames']),
                             'static':beat.denominator==1,'animation':True})
+            if 'posture_constraints' in solved:
+                samples[-1].update(requested_actions=solved['requested_actions'],
+                                   posture_constraints=solved['posture_constraints'])
     manifest=runtime_manifest()
     prepared = {'format':'skeleton-prepared/v1','sources':sources,
                  'source_hashes':validation['source_hashes'],'backend_contract':backend_contract(),

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from typing import Any, Mapping
 
 
@@ -38,7 +39,16 @@ def expected_midpoint_inventory(prepared: Mapping[str, Any]) -> list[tuple[str, 
         if fixture_id not in diagnostics:
             raise ValueError("prepared input is missing midpoint fixture " + fixture_id)
         fixture = diagnostics[fixture_id]
-        key_beats = sorted({float(key["beat"]) for track in fixture.get("tracks", [])
+        tracks = fixture.get("tracks", []) + fixture.get("posture", {}).get("constraints", [])
+        if fixture.get("kind") == "skeleton-posture-motion":
+            delivered = sorted({Fraction(sample["beat"]["numerator"], sample["beat"]["denominator"])
+                                for sample in prepared["samples"] if sample["fixture"] == fixture_id})
+            keys = sorted({Fraction(key["beat"]) for track in tracks for key in track.get("keys", [])})
+            midpoints = {(left + right) / 2 for series in (delivered, keys)
+                         for left, right in zip(series, series[1:])}
+            expected.extend((fixture_id, float(beat)) for beat in sorted(midpoints - set(delivered)))
+            continue
+        key_beats = sorted({float(key["beat"]) for track in tracks
                             for key in track.get("keys", [])})
         for left, right in zip(key_beats, key_beats[1:]):
             beat = (left + right) / 2.0

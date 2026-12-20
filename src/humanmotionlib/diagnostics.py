@@ -64,6 +64,14 @@ class DiagnosticEvaluator:
         if id in _stack:raise ValueError('Recursive fixture base')
         fixture=self.fixtures[id];duration=fixture['duration_beats']
         if beat<0 or beat>duration:raise ValueError('Beat outside fixture duration')
+        if fixture.get('kind') == 'skeleton-posture-motion':
+            from humanmotionlib.posture import PostureSolver
+            if not hasattr(self, '_posture_solvers'):
+                self._posture_solvers = {}
+            if id not in self._posture_solvers:
+                self._posture_solvers[id] = PostureSolver(self.model, fixture)
+            solved = self._posture_solvers[id].solve(beat)
+            return solved | {'fixture': id, 'beat': beat, 'world_root': fixture['world_root']}
         policy=fixture['rest_policy']['policy']
         if policy=='hold':
             if previous is None:raise ValueError('hold requires previous action intent')

@@ -307,6 +307,8 @@ def main():
     surface_references={}
     surface_evaluated={}
     surface_midpoints={}
+    native_midpoint_evaluated=[]
+    posture_motion=any(f.get("kind")=="skeleton-posture-motion" for f in prepared["sources"]["diagnostics"])
     if not args.render_only:
         for character_id in backend.surface_sources:
             surface_references[character_id]=backend.surface_reference_record(
@@ -328,12 +330,14 @@ def main():
                 if character_id=='skeleton':rendered.append(record)
         if index%25==0 or index+1==len(prepared['samples']):
             phase('samples_progress', sample_id=sample['id'], index=index+1, count=len(prepared['samples']))
-    if not args.render_only and surface_midpoints:
+    if not args.render_only and (surface_midpoints or posture_motion):
         dense_samples=_validate_sealed_midpoint_samples(
             prepared,character_request.get('native_midpoint_samples'))
         midpoint_count=0
         for dense_sample in dense_samples:
             backend.apply_sample(dense_sample)
+            if posture_motion:
+                native_midpoint_evaluated.append(backend.measure(dense_sample))
             for character_id in backend.surface_sources:
                 surface_midpoints[character_id].append(backend.measure_surface(character_id,dense_sample))
             midpoint_count+=1
@@ -350,7 +354,11 @@ def main():
     metadata=backend.metadata()
     metadata.update({'character_ids':args.characters,
                      'render_identity':character_request.get('render_identity') if character_request else None})
-    if not args.render_only:write_json(output/'evaluated.json',{'format':'skeleton-evaluated/v1','prepared_sha256':prepared['content_sha256'],'samples':samples,'metadata':metadata})
+    if not args.render_only:
+        evaluated={'format':'skeleton-evaluated/v1','prepared_sha256':prepared['content_sha256'],'samples':samples,'metadata':metadata}
+        if posture_motion:
+            evaluated['dense_samples']=native_midpoint_evaluated
+        write_json(output/'evaluated.json',evaluated)
     if not args.render_only:
         write_json(output/'geometry-reference.json',{
             'format':'skeleton-evaluated-geometry/v1','prepared_sha256':prepared['content_sha256'],

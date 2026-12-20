@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import hashlib
+from pathlib import Path
+import subprocess
+import sys
 import unittest
 
+import humanmotionlib
 from humanmotionlib.backend_measurements import verify_backend
 from humanmotionlib.runtime import DEFAULT_BUILD_TIMEOUT, inspect_blender, invocation, project_root
 from humanmotionlib.verify_skeleton import verify_transforms
@@ -9,6 +14,18 @@ from tests.run_roots import test_case_root, test_run_root
 
 
 class PipelineFaultTests(unittest.TestCase):
+    def test_fault_harness_rejects_wrong_runtime_manifest_identity(self):
+        package = Path(humanmotionlib.__file__).resolve().parent
+        harness = Path(__file__).with_name('blender_fault_harness.py').resolve()
+        result = subprocess.run(
+            [sys.executable, '-B', str(harness), '--', '--input', 'unused-input',
+             '--output', 'unused-output', '--package-directory', str(package),
+             '--runtime-manifest-sha256', '0' * 64],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('fault harness runtime manifest identity mismatch', result.stderr)
+
     def test_actual_scene_faults_are_rejected_for_the_intended_measurement(self):
         # Select a compact set of canonical samples in a fresh prepared payload.
         from humanmotionlib.prepare_skeleton import prepare
@@ -33,10 +50,13 @@ class PipelineFaultTests(unittest.TestCase):
         self.assertTrue(identity['version'])
         self.assertTrue(identity['build_hash'])
         executable=identity['receipt']['executable']
+        package = Path(humanmotionlib.__file__).resolve().parent
+        manifest_sha256 = hashlib.sha256((package / 'resources/runtime-manifest.json').read_bytes()).hexdigest()
         receipt=invocation(
             [executable,'--background','--factory-startup','--python-exit-code','1',
              '--python','tests/blender_fault_harness.py','--','--input',str(input_path),
-             '--output',str(output_path)],
+             '--output',str(output_path),'--package-directory',str(package),
+             '--runtime-manifest-sha256',manifest_sha256],
             run_root=run_root,operation='pipeline-fault-harness',timeout_seconds=DEFAULT_BUILD_TIMEOUT,
             source_sha256=p['content_sha256'],expected_outputs=[output_path],workspace=project_root())
         self.assertEqual(receipt['state'],'succeeded')

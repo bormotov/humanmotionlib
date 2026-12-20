@@ -55,8 +55,9 @@ class FocusedVisualKernelTests(unittest.TestCase):
 
     def test_focused90_midpoint_inventory_is_empty_and_unexpected_row_fails(self):
         expected = _native_midpoint_beats(self.focused)
-        self.assertEqual(set(expected), set(_FOCUSED_VISUAL_FIXTURES))
-        self.assertTrue(all(not beats for beats in expected.values()))
+        self.assertEqual({sample["fixture"] for sample in self.focused["samples"]},
+                         set(_FOCUSED_VISUAL_FIXTURES))
+        self.assertEqual(expected, {})
 
         good = _verify_native_midpoints(self.focused, {"male": {"dense_samples": []}},
                                         {"male": self.components}, 1.70)

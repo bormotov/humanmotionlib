@@ -323,6 +323,84 @@ def _constructor_channels(kind: str) -> set[str]:
     return _CHANNELS_OVERWRITTEN.get(kind, set())
 
 
+def posture_ownership(motion: dict, sources: dict) -> dict[str, str]:
+    if not isinstance(motion.get("id"), str) or not _ID.fullmatch(motion["id"]):
+        raise SourceValidationError("Posture motion id must be a safe kebab-case identifier")
+    """Expand posture writers before resolving any geometric targets."""
+    identifier = motion["id"]
+    groups = {group["id"]: group for group in sources["body-groups"]["groups"]}
+    owners = {channel: group["id"] for group in groups.values() for channel in group["channels"]}
+    actions = {action["id"]: action for action in
+               sources["mobility"]["actions"] + sources["mobility"]["placements"]}
+    controls = set(motion["controls"])
+    writers = {}
+
+    def fail(field, reason, message):
+        error = SourceValidationError(f"{identifier} {field}: {message}")
+        error.consumer_details = {"source_id": identifier, "field": field, "reason": reason}
+        raise error
+
+    def claim(channel, writer, field):
+        if channel not in actions:
+            fail(field, "unsupported-combination", f"unknown channel {channel}")
+        if channel in writers:
+            fail(field, "conflicting-writer", f"{channel} already owned by {writers[channel]}")
+        if owners.get(channel) not in controls:
+            fail(field, "unsupported-combination", f"{channel} is outside declared controls")
+        writers[channel] = writer
+
+    for channel in sorted(_CHANNELS_OVERWRITTEN["squat_closed"] | {"pelvis.x"} |
+                          {f"ankle.{side}.dorsiflexion" for side in ("L", "R")} |
+                          {f"mtp.{side}.extension" for side in ("L", "R")}):
+        claim(channel, "plant-stance", "posture.stance")
+    # An explicitly tracked ankle replaces the default free stance action.
+    for track in motion["tracks"]:
+        if track["channel"] in {f"ankle.{side}.dorsiflexion" for side in ("L", "R")}:
+            writers.pop(track["channel"], None)
+    constraints = motion["posture"]["constraints"]
+    ids = set()
+    for index, constraint in enumerate(constraints):
+        field = f"posture.constraints[{index}]"
+        if constraint["id"] in ids:
+            fail(field, "conflicting-writer", "duplicate constraint id")
+        ids.add(constraint["id"])
+        keys = constraint["keys"]
+        beats = [key["beat"] for key in keys]
+        if beats != sorted(set(beats)) or beats[0] != 0 or (
+                len(beats) > 1 and beats[-1] != motion["duration_beats"]):
+            fail(field + ".keys", "unresolved-reference", "keys must span the motion in order")
+        for key in keys:
+            value = key["value"]
+            if isinstance(value, list) and abs(sum(x*x for x in value) ** 0.5 - 1) > 1e-6:
+                fail(field + ".keys", "unsupported-combination", "direction must be a unit vector")
+        kind = constraint["kind"]
+        if kind == "geometric_knee_flexion" and not motion["posture"]["stance"]["knee_tracking"]:
+            fail(field, "unsupported-combination", "geometric knee requires knee tracking")
+        sides = ("L", "R") if constraint["side"] == "bilateral" else (constraint["side"],)
+        for side in sides:
+            channels = {
+                "arm_direction": (f"shoulder.{side}.elevation", f"shoulder.{side}.plane"),
+                "elbow_flexion": (f"elbow.{side}.flexion",),
+                "geometric_knee_flexion": (f"knee.{side}.flexion",),
+            }[kind]
+            for channel in channels:
+                claim(channel, constraint["id"], field)
+    for index, track in enumerate(motion["tracks"]):
+        field = f"tracks[{index}]"
+        channel = track["channel"]
+        claim(channel, "track", field)
+        if actions[channel].get("mode") in {"fixed", "coupled"}:
+            fail(field, "unsupported-combination", "cannot write a dependent channel")
+        if channel.startswith("knee.") and not motion["posture"]["stance"]["knee_tracking"]:
+            fail(field, "unsupported-combination", "knee action requires knee tracking")
+        beats = [key["beat"] for key in track["keys"]]
+        if beats != sorted(set(beats)) or beats[-1] > motion["duration_beats"]:
+            fail(field, "unsupported-combination", "invalid track keys")
+    if not {"pelvis", "leg_L", "leg_R"} <= controls:
+        fail("controls", "unsupported-combination", "stance requires pelvis and both legs")
+    return writers
+
+
 def validate_resolved_motion(motion: dict, sources: dict, *, stature_m: float,
                              bpms: tuple[int | float, ...]) -> tuple[dict, dict]:
     """Apply semantic ownership and constructor validation after schema checks."""
@@ -490,9 +568,29 @@ def resolve_consumer_document(document: dict, profile: str, sources: dict,
                               source_hashes: dict[str, str], *, stature_m: float,
                               bpms: tuple[int | float, ...]) -> dict:
     """Validate envelope, resolve one consumer movement and capture base lineage."""
-    validate_document(document, "consumer-motion")
+    posture_source = document.get("format") == "hml-consumer-motion/v2"
+    try:
+        validate_document(document, "consumer-posture" if posture_source else "consumer-motion")
+    except SourceValidationError as error:
+        if posture_source:
+            motion = document.get("motion")
+            identifier = motion.get("id", "source") if isinstance(motion, dict) else "source"
+            posture = motion.get("posture", {}) if isinstance(motion, dict) else {}
+            constraints = posture.get("constraints", []) if isinstance(posture, dict) else []
+            missing_frame = next((index for index, item in enumerate(constraints)
+                                  if isinstance(item, dict) and item.get("kind") == "arm_direction"
+                                  and "frame" not in item), None) if isinstance(constraints, list) else None
+            reason = "unresolved-reference" if missing_frame is not None else "unsupported-combination"
+            error.consumer_details = {"source_id": identifier,
+                                      "field": (f"posture.constraints[{missing_frame}].frame"
+                                                if missing_frame is not None else "posture"),
+                                      "reason": reason, "measured": None}
+        raise
     motion = document["motion"]
-    if motion.get("format") == "skeleton-diagnostic/v1":
+    if posture_source:
+        resolved = deepcopy(motion)
+        posture_ownership(resolved, sources)
+    elif motion.get("format") == "skeleton-diagnostic/v1":
         resolved = deepcopy(motion)
     elif motion.get("kind") == "skeleton-motion-variant":
         bases = {fixture["id"]: fixture for fixture in sources["diagnostics"]}
@@ -510,7 +608,20 @@ def resolve_consumer_document(document: dict, profile: str, sources: dict,
     if resolved.get("id") in packaged_ids:
         raise SourceValidationError(f"{resolved['id']} id: consumer identifier collides with a packaged fixture")
     supplied = _validate_clearance(document, read_text("docs/used-materials.md"))
-    resolved, validation = validate_resolved_motion(resolved, sources, stature_m=stature_m, bpms=bpms)
+    if posture_source:
+        try:
+            m.validate_quaternion(resolved["world_root"]["orientation"])
+        except ValueError as error:
+            raise SourceValidationError(f"{resolved['id']} world_root.orientation: {error}") from error
+        _, x, y, _ = resolved["world_root"]["orientation"]
+        if abs(x) > 1e-8 or abs(y) > 1e-8 or resolved["world_root"]["translation_m"][2] != 0:
+            raise SourceValidationError(f"{resolved['id']} world_root: expected horizontal translation and yaw")
+        if resolved["profile"] != sources["profile"]["id"]:
+            raise SourceValidationError(f"{resolved['id']} profile: must match selected profile")
+        validation = {"scope": "consumer-posture-source/v1", "stature_m": stature_m}
+        delivered_count(resolved, bpms)
+    else:
+        resolved, validation = validate_resolved_motion(resolved, sources, stature_m=stature_m, bpms=bpms)
 
     # Resolve base ancestry exclusively through packaged fixture identifiers.
     fixtures = {fixture["id"]: fixture for fixture in sources["diagnostics"]}

@@ -233,6 +233,13 @@ def _required_dense_grid(prepared, fixture_ids=None):
     for fixture_id, fixture in sorted(fixtures.items()):
         if fixture_ids is not None and fixture_id not in fixture_ids:
             continue
+        if fixture.get("kind") == "skeleton-posture-motion":
+            from humanmotionlib.posture_preflight import event_grid
+            bpms = [plan["bpm"] for plan in prepared.get("sampling", {}).get(fixture_id, [])]
+            if not bpms:
+                bpms = [120]
+            result[fixture_id] = [float(beat) for beat in event_grid(fixture, bpms)]
+            continue
         duration = float(fixture["duration_beats"])
         count = max(1, math.ceil(duration / 0.01))
         beats = {round(duration * index / count, 10) for index in range(count+1)}
@@ -246,13 +253,31 @@ def _required_dense_grid(prepared, fixture_ids=None):
     return result
 
 
-def _fixture_coverage(prepared):
+def _consumer_fixture_scope(prepared):
+    """Return the explicit consumer selection without changing packaged coverage."""
+    consumer = prepared.get("consumer_motion")
+    if consumer is None:
+        return None
+    if not isinstance(consumer, Mapping) or consumer.get("document", {}).get("format") not in (
+            "hml-consumer-motion/v1", "hml-consumer-motion/v2"):
+        raise ValueError("Invalid consumer fixture scope")
+    identifier = consumer.get("resolved_definition", {}).get("id")
+    if not isinstance(identifier, str) or not identifier:
+        raise ValueError("Missing consumer fixture identity")
+    return {identifier}
+
+
+def _fixture_coverage(prepared, fixture_ids=None):
     diagnostics=prepared.get("sources",{}).get("diagnostics",[])
-    expected={row.get("id") for row in diagnostics
+    available={row.get("id") for row in diagnostics
               if isinstance(row,Mapping) and isinstance(row.get("id"),str)}
+    expected=available if fixture_ids is None else set(fixture_ids)
     observed={row.get("fixture") for row in prepared.get("samples",[])
               if isinstance(row,Mapping) and isinstance(row.get("fixture"),str)}
-    return {"status":"pass" if expected and expected==observed else "incomplete",
+    scoped_valid = (fixture_ids is None or
+                    (expected <= available and isinstance(prepared.get("sampling"), Mapping)
+                     and set(prepared["sampling"]) == expected))
+    return {"status":"pass" if expected and expected==observed and scoped_valid else "incomplete",
             "expected":sorted(expected),"observed":sorted(observed),
             "missing":sorted(expected-observed),"extra":sorted(observed-expected)}
 
@@ -549,8 +574,11 @@ def _audit_surface_sample(profile, sample, components, rest_frames, stature, *,
     areas_ok = True
     worst_triangle_area = (math.inf, None, None)
     component_map = {component["id"]:component for component in posed}
+    if not posed or len(component_map) != len(posed):
+        raise ValueError("Surface evidence has missing or duplicate components")
     for component in posed:
         for index, vertex in enumerate(component["vertices_m"]):
+            _finite_vector(vertex, 3, f"surface {component['id']} vertex {index}")
             if vertex[2] < minimum[0]: minimum=(vertex[2],component["vertex_ids"][index])
         for face_index, face in enumerate(component["faces"]):
             area = _area(component["vertices_m"],face)
@@ -579,20 +607,173 @@ def _audit_surface_sample(profile, sample, components, rest_frames, stature, *,
 
 
 def _native_midpoint_beats(prepared):
-    evaluator_sources=prepared.get("sources",{})
-    prepared_fixtures={sample.get("fixture") for sample in prepared.get("samples",[])}
-    fixtures={row["id"]:row for row in evaluator_sources.get("diagnostics",[])
-              if row.get("id") in prepared_fixtures}
-    delivered={fixture:{float(sample["beat"]["numerator"])/float(sample["beat"]["denominator"])
-                        for sample in prepared.get("samples",[]) if sample.get("fixture")==fixture}
-               for fixture in fixtures}
-    result={}
-    for fixture_id,fixture in sorted(fixtures.items()):
-        keys=sorted({float(key["beat"]) for track in fixture.get("tracks",[])
-                     for key in track.get("keys",[])})
-        result[fixture_id]=[(left+right)/2.0 for left,right in zip(keys,keys[1:])
-                            if not any(abs((left+right)/2.0-beat)<1e-10 for beat in delivered[fixture_id])]
+    from humanmotionlib.character_midpoints import expected_midpoint_inventory
+    result = {}
+    for fixture, beat in expected_midpoint_inventory(prepared):
+        result.setdefault(fixture, []).append(beat)
     return result
+
+
+def _compare_posture_carriers(profile, actual, reference, identity):
+    """Compare every active native carrier against the source-bound canonical frame."""
+    from humanmotionlib import math3d as m
+
+    active = {body["id"] for body in profile["structures"]
+              if body["representation"] != "omitted"}
+    if not isinstance(actual, Mapping) or set(actual) != active or not active <= set(reference):
+        return [{"code": "native-posture-carrier-inventory", **identity}]
+    failures = []
+    height = profile["stature_m"]
+    for name in sorted(active):
+        try:
+            position = _finite_vector(actual[name]["position_m"], 3, name)
+            rotation = actual[name]["rotation"]
+            if len(rotation) != 3:
+                raise ValueError("Invalid rotation")
+            rotation = [_finite_vector(row, 3, name) for row in rotation]
+            orthogonal = m.mm(m.transpose(rotation), rotation)
+            if any(abs(orthogonal[i][j] - float(i == j)) > 1e-6
+                   for i in range(3) for j in range(3)):
+                raise ValueError("Invalid rotation basis")
+            if m.dot(m.cross(rotation[0], rotation[1]), rotation[2]) < 0:
+                raise ValueError("Reflected rotation basis")
+            distance = m.norm(m.sub(position, reference[name]["position_m"]))
+            angle = m.angle_error(rotation, reference[name]["rotation"])
+            if not math.isfinite(distance + angle) or distance > 1e-6 * height or angle > .1:
+                failures.append({"code": "native-posture-carrier-transform", **identity,
+                                 "carrier": name, "position_m": distance, "rotation_deg": angle})
+        except (KeyError, TypeError, ValueError):
+            failures.append({"code": "native-posture-carrier-invalid", **identity, "carrier": name})
+    return failures
+
+
+def _native_posture_constraints(evaluator, definition, reference, actual, beat, identity):
+    """Measure native active frames against the source targets and their declared bounds."""
+    from humanmotionlib.posture_verification import verify_posture_records
+
+    frames = dict(reference["frames"])
+    frames.update(actual)
+    observations = []
+    issues = verify_posture_records(
+        evaluator.model, definition, dict(reference, frames=frames), beat,
+        lambda key: evaluator.evaluate(definition["id"], key), evidence=observations)
+    failures = [dict(issue, **identity) for issue in issues
+                if issue.get("code") != "posture-measurement"]
+    for record in observations:
+        residual = record.get("residual")
+        tolerance = record.get("tolerance")
+        if (not isinstance(residual, (int, float)) or not math.isfinite(residual)
+                or not isinstance(tolerance, (int, float)) or residual > tolerance):
+            failures.append({"code": "native-posture-constraint", **identity, "record": record})
+    return failures, observations
+
+
+def _verify_posture_native_delivered(prepared, evaluated):
+    from humanmotionlib.diagnostics import DiagnosticEvaluator
+
+    definitions = {row["id"]: row for row in prepared["sources"]["diagnostics"]
+                   if row.get("kind") == "skeleton-posture-motion"}
+    if not definitions:
+        return {"status": "not-applicable", "failures": []}
+    expected = {sample["id"]: sample for sample in prepared["samples"]
+                if sample["fixture"] in definitions}
+    rows = evaluated.get("samples")
+    if not isinstance(rows, list) or len({row.get("id") for row in rows}) != len(rows):
+        return {"status": "fail", "failures": [{"code": "native-posture-delivered-inventory"}]}
+    actual = {row.get("id"): row for row in rows}
+    if not set(expected) <= set(actual):
+        return {"status": "fail", "failures": [{"code": "native-posture-delivered-inventory"}]}
+    evaluator = DiagnosticEvaluator(prepared["sources"])
+    failures, observations = [], []
+    for identifier, sample in expected.items():
+        fixture = sample["fixture"]
+        beat = sample["beat"]["numerator"] / sample["beat"]["denominator"]
+        identity = {"fixture": fixture, "sample_id": identifier, "beat": beat}
+        reference = dict(sample, actions=sample["expected_actions"])
+        frames = actual[identifier].get("frames")
+        issues = _compare_posture_carriers(prepared["sources"]["profile"], frames,
+                                            reference["frames"], identity)
+        failures.extend(issues)
+        if not issues:
+            issues, measured = _native_posture_constraints(
+                evaluator, definitions[fixture], reference, frames, beat, identity)
+            failures.extend(issues)
+            observations.extend(dict(record, **identity) for record in measured)
+    return {"status": "fail" if failures else "pass", "samples": len(expected),
+            "failures": failures, "observations": observations}
+
+
+def _verify_posture_native_midpoints(prepared, evaluated):
+    """Check actual native carrier transforms at each sealed posture midpoint."""
+    from fractions import Fraction
+    from humanmotionlib.character_midpoints import expected_midpoint_inventory
+    from humanmotionlib.diagnostics import DiagnosticEvaluator
+
+    expected = expected_midpoint_inventory(prepared)
+    rows = evaluated.get("dense_samples")
+    failures = []
+    if not isinstance(evaluated.get("metadata"), Mapping):
+        return {"status": "fail", "failures": [{"code": "native-midpoint-metadata"}]}
+    if not isinstance(rows, list) or len(rows) != len(expected):
+        return {"status": "fail", "failures": [{"code": "native-midpoint-membership"}]}
+    evaluator = DiagnosticEvaluator(prepared["sources"])
+    height = prepared["sources"]["profile"]["stature_m"]
+    native_expected = []
+    observations = []
+    definitions = {row["id"]: row for row in prepared["sources"]["diagnostics"]}
+    exact_by_fixture = {}
+    for fixture, definition in definitions.items():
+        if definition.get("kind") != "skeleton-posture-motion":
+            continue
+        delivered = {Fraction(s["beat"]["numerator"], s["beat"]["denominator"])
+                     for s in prepared["samples"] if s["fixture"] == fixture}
+        tracks = definition.get("tracks", []) + definition.get("posture", {}).get("constraints", [])
+        keys = {Fraction(str(key["beat"])) for track in tracks for key in track.get("keys", [])}
+        midpoints = {(a + b) / 2 for series in (sorted(delivered), sorted(keys))
+                     for a, b in zip(series, series[1:])} - delivered
+        exact_by_fixture[fixture] = {float(beat): beat for beat in midpoints}
+    for index, ((fixture, beat), row) in enumerate(zip(expected, rows)):
+        if row.get("id") != f"{fixture}/native-midpoint/{index:05d}":
+            failures.append({"code": "native-midpoint-identity", "fixture": fixture, "beat": beat})
+            continue
+        solved = evaluator.evaluate(fixture, beat)
+        reference = solved["frames"]
+        exact = exact_by_fixture.get(fixture, {}).get(float(beat), Fraction(str(beat)))
+        native_expected.append({"id": f"{fixture}/native-midpoint/{index:05d}", "fixture": fixture,
+                                "beat": {"numerator": exact.numerator, "denominator": exact.denominator},
+                                "expected_actions": solved["actions"], "world_root": solved["world_root"],
+                                "contacts": solved["contacts"]})
+        actual = row.get("frames", {})
+        identity = {"fixture": fixture, "sample_id": row["id"], "beat": float(beat),
+                    "beat_exact": {"numerator": exact.numerator, "denominator": exact.denominator},
+                    "image_reference": {"kind": "nearest", "sample_id": min(
+                        (s for s in prepared["samples"] if s["fixture"] == fixture),
+                        key=lambda s: abs(Fraction(s["beat"]["numerator"], s["beat"]["denominator"]) - exact)
+                    )["id"]}}
+        issues = _compare_posture_carriers(prepared["sources"]["profile"], actual, reference, identity)
+        failures.extend(issues)
+        definition = evaluator.fixtures[fixture]
+        if not issues and definition.get("kind") == "skeleton-posture-motion":
+            issues, measured = _native_posture_constraints(evaluator, definition, solved, actual, beat, identity)
+            failures.extend(issues)
+            observations.extend(dict(record, **identity) for record in measured)
+    if "metadata" in evaluated and not failures:
+        from humanmotionlib.verify_skeleton import verify_transforms
+        from humanmotionlib.backend_measurements import verify_backend
+        native_prepared = dict(prepared, samples=native_expected)
+        native_evaluated = dict(evaluated, samples=rows)
+        transforms = verify_transforms(native_prepared, rows)
+        result = verify_backend(native_prepared, native_evaluated, transforms)
+        if result["status"] != "pass":
+            failures.append({"code": "native-midpoint-geometry",
+                             "samples": [s["id"] for s in result["samples"] if s["status"] != "pass"]})
+    worst = {}
+    for record in observations:
+        key = (record["fixture"], record["constraint_id"], record["side"])
+        if key not in worst or abs(record["residual"]) > abs(worst[key]["residual"]):
+            worst[key] = record
+    return {"status": "fail" if failures else "pass", "samples": len(expected), "failures": failures,
+            "observations": observations, "worst": list(worst.values())}
 
 
 def _compiled_surface_weight_layout(surfaces):
@@ -648,6 +829,11 @@ def _run_dense_surface_audit(prepared, surfaces, stature, required_grid):
                                  "code":"dense-spacing","measured":spacing,"allowed":0.01})
         for beat in beats:
             solved=evaluator.evaluate(fixture_id,float(beat))
+            if evaluator.fixtures[fixture_id].get("kind") == "skeleton-posture-motion":
+                from humanmotionlib.posture_verification import verify_posture_records
+                failures.extend(verify_posture_records(
+                    evaluator.model, evaluator.fixtures[fixture_id], solved, beat,
+                    lambda key: evaluator.evaluate(fixture_id, key)))
             sample={"frames":solved["frames"],"contacts":solved["contacts"]}
             transforms=source_world_transforms(sources["profile"],solved["frames"],carriers,
                                                rest_frames=rest_frames)
@@ -738,6 +924,11 @@ def _verify_native_midpoints(prepared, evaluated_by_character, surfaces, stature
                 cached=solved_cache.get(pose_key)
                 if cached is None:
                     solved=evaluator.evaluate(fixture_id,beat)
+                    if evaluator.fixtures[fixture_id].get("kind") == "skeleton-posture-motion":
+                        from humanmotionlib.posture_verification import verify_posture_records
+                        failures.extend(verify_posture_records(
+                            evaluator.model, evaluator.fixtures[fixture_id], solved, beat,
+                            lambda key: evaluator.evaluate(fixture_id, key)))
                     transforms=source_world_transforms(sources["profile"],solved["frames"],carriers,
                                                        rest_frames=rest_frames)
                     compiled_pose=compile_pose_skinning(transforms,weight_set)
@@ -930,9 +1121,17 @@ def verify_character_output(prepared: Mapping[str, Any], render_run: str | Path,
                             or require_complete_diagnostic_coverage):
         fail("invalid-scope", "focused visual verification requires one approved diagonal member")
         return report
+    try:
+        consumer_scope = (None if _focused_visual or require_complete_diagnostic_coverage
+                          else _consumer_fixture_scope(prepared))
+    except (AttributeError, TypeError, ValueError) as error:
+        fail("invalid-consumer-scope", error)
+        return report
     report["dense"]["required_beats_by_fixture"] = _required_dense_grid(
-        prepared, _FOCUSED_VISUAL_FIXTURES if _focused_visual else None)
-    report["fixture_coverage"] = _fixture_coverage(prepared)
+        prepared, _FOCUSED_VISUAL_FIXTURES if _focused_visual else consumer_scope)
+    report["fixture_coverage"] = _fixture_coverage(prepared, consumer_scope)
+    if consumer_scope is not None and report["fixture_coverage"]["status"] != "pass":
+        fail("consumer-fixture-coverage", report["fixture_coverage"])
     if _focused_visual:
         coverage = _focused_visual_sample_coverage(prepared)
         report["fixture_coverage"] = coverage
@@ -947,6 +1146,22 @@ def verify_character_output(prepared: Mapping[str, Any], render_run: str | Path,
     if not isinstance(profile, Mapping):
         fail("invalid-profile", "prepared profile is missing")
         return report
+    posture_definitions = {definition["id"]: definition
+                           for definition in prepared["sources"].get("diagnostics", [])
+                           if definition.get("kind") == "skeleton-posture-motion"}
+    if posture_definitions:
+        from humanmotionlib.diagnostics import DiagnosticEvaluator
+        from humanmotionlib.posture_verification import verify_posture_records
+        evaluator = DiagnosticEvaluator(prepared["sources"])
+        for sample in samples:
+            fixture = sample.get("fixture")
+            if fixture not in posture_definitions:
+                continue
+            beat = sample["beat"]["numerator"] / sample["beat"]["denominator"]
+            solution = {**sample, "actions": sample["expected_actions"]}
+            for issue in verify_posture_records(evaluator.model, posture_definitions[fixture], solution,
+                                                beat, lambda key: evaluator.evaluate(fixture, key)):
+                fail("posture-evidence", issue | {"sample_id": sample["id"]})
     stature = float(profile.get("stature_m", math.nan))
     report["stature"]["observed_m"] = stature if math.isfinite(stature) else None
     required_statures = ([stature] if selected_character_id is not None
@@ -1110,6 +1325,14 @@ def verify_character_output(prepared: Mapping[str, Any], render_run: str | Path,
                                    for phase in matching):
                 fail("receipt-identity", f"supervised receipt {phase_name} identity or character set mismatch")
 
+        if any(row.get("kind") == "skeleton-posture-motion"
+               for row in prepared["sources"]["diagnostics"]):
+            carrier_report = _verify_posture_native_delivered(prepared, _json(run / "evaluated.json"))
+            report["native_delivered_carriers"] = carrier_report
+            if carrier_report["status"] != "pass":
+                for item in carrier_report["failures"]:
+                    fail("native-delivered-carrier", item)
+
         if numeric_only and selected_character_id == "skeleton":
             evaluated = _json(run / "evaluated.json")
             from humanmotionlib.verify_skeleton import verify_transforms
@@ -1127,7 +1350,13 @@ def verify_character_output(prepared: Mapping[str, Any], render_run: str | Path,
             report["native"]["status"] = "pass" if not failures else "fail"
             report["native"]["characters"] = [{"character_id": "skeleton",
                 "status": report["native"]["status"], "evidence": "skeleton-evaluated/v1"}]
-            report["native_midpoints"]["status"] = "not-applicable-skeleton"
+            if any(f.get("kind") == "skeleton-posture-motion" for f in prepared["sources"]["diagnostics"]):
+                midpoint_report = _verify_posture_native_midpoints(prepared, evaluated)
+                report["native_midpoints"] = midpoint_report
+                if midpoint_report["status"] != "pass":
+                    fail("native-midpoint", midpoint_report["failures"])
+            else:
+                report["native_midpoints"]["status"] = "not-applicable-skeleton"
             report["dense"]["status"] = "not-applicable-skeleton"
             report["numeric_status"] = "pass" if not failures else "fail"
             report["status"] = "incomplete" if not failures else "fail"
@@ -1374,6 +1603,12 @@ def verify_character_output(prepared: Mapping[str, Any], render_run: str | Path,
                 record["error"] = str(error)
         report["native"]["status"] = "fail" if failures else "pass"
         if report["native"]["status"] == "pass" and set(canonical_surfaces) == set(expected_ids)-{"skeleton"}:
+            if any(f.get("kind") == "skeleton-posture-motion" for f in prepared["sources"]["diagnostics"]):
+                carrier_report = _verify_posture_native_midpoints(prepared, _json(run / "evaluated.json"))
+                if carrier_report["status"] != "pass":
+                    for item in carrier_report["failures"]:
+                        fail("native-midpoint-carrier", item)
+                report["native_midpoint_carriers"] = carrier_report
             midpoint_report = _verify_native_midpoints(prepared,evaluated_by_character,
                                                        canonical_surfaces,stature)
             report["native_midpoints"] = midpoint_report

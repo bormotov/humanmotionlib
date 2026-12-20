@@ -14,7 +14,7 @@ from humanmotionlib.package_resources import read_text
 
 
 SCHEMA_NAMES = {"profile", "mobility", "body-groups", "humanoid-map", "diagnostic",
-                "review-scene", "consumer-motion", "consumer-motion-snapshot"}
+                "review-scene", "consumer-motion", "consumer-posture", "consumer-motion-snapshot"}
 
 
 from humanmotionlib.finite import SourceValidationError, require_finite

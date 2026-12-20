@@ -66,7 +66,10 @@ def _balance_extrema(observations):
     return grouped
 
 
-def dense_beats(fixture):
+def dense_beats(fixture, bpms=(60,)):
+    if fixture.get("kind") == "skeleton-posture-motion":
+        from humanmotionlib.posture_preflight import event_grid
+        return [float(beat) for beat in event_grid(fixture, bpms)]
     maximum=0
     for track in fixture['tracks']:
         for a,b in zip(track['keys'],track['keys'][1:]):
@@ -97,6 +100,16 @@ def dense_beats(fixture):
     return sorted(times)
 
 
+def selected_fixtures(sources, sampling_plans=None):
+    """Audit exactly the prepared selection when one is supplied."""
+    fixtures = {fixture["id"]: fixture for fixture in sources["diagnostics"]}
+    if sampling_plans is None:
+        return [fixtures[key] for key in sorted(fixtures)]
+    if not sampling_plans or set(sampling_plans) - set(fixtures):
+        raise ValueError("Dense audit has an empty or unknown fixture selection")
+    return [fixtures[key] for key in sorted(sampling_plans)]
+
+
 def audit_squat_balance(sources):
     """Complete existing dense squat grid at one stature; no native-build claim."""
     evaluator=DiagnosticEvaluator(sources);fixture=evaluator.fixtures['squat']
@@ -117,10 +130,40 @@ def audit_squat_balance(sources):
             'scope':'Dense canonical-frame squat static plausibility; native delivered conformance checked separately.'}
 
 
-def audit_dense(sources,progress=None):
+def audit_dense(sources,progress=None,delivered_samples=None,sampling_plans=None):
     evaluator=DiagnosticEvaluator(sources);reports=[]
-    for fixture in sorted(sources['diagnostics'],key=lambda f:f['id']):
-        id=fixture['id'];times=dense_beats(fixture)
+    for fixture in selected_fixtures(sources, sampling_plans):
+        id=fixture['id']
+        bpms = tuple(plan['bpm'] for plan in (sampling_plans or {}).get(id, ())) or (60,)
+        times=dense_beats(fixture, bpms)
+        if fixture.get("kind") == "skeleton-posture-motion":
+            from humanmotionlib.posture_verification import verify_posture_records, verify_benchmark_loop
+            observations, failures, extrema = [], [], {}
+            failures.extend(verify_benchmark_loop(fixture, lambda key: evaluator.evaluate(id, key), evaluator.height))
+            delivered = [sample for sample in (delivered_samples or []) if sample["fixture"] == id]
+            for beat in times:
+                solved = evaluator.evaluate(id, beat)
+                nearest = min(delivered, key=lambda sample: abs(
+                    sample["beat"]["numerator"]/sample["beat"]["denominator"]-beat)) if delivered else None
+                link = None
+                if nearest:
+                    reference_beat = nearest["beat"]["numerator"]/nearest["beat"]["denominator"]
+                    link = {"sample_id": nearest["id"], "beat": reference_beat,
+                            "relationship": "exact" if abs(reference_beat-beat)<1e-12 else "nearest"}
+                records = []
+                failures.extend(verify_posture_records(evaluator.model, fixture, solved, beat,
+                                lambda key: evaluator.evaluate(id, key), records, link))
+                observations.append({"fixture": id, "beat": beat, "records": records})
+                for record in records:
+                    key = (record["constraint_id"], record["side"])
+                    if key not in extrema or record["residual"] > extrema[key]["residual"]:
+                        extrema[key] = record
+            row = {"fixture": id, "samples": len(times), "status": "fail" if failures else "pass",
+                   "failures": failures, "observations": observations, "extrema": list(extrema.values())}
+            reports.append(row)
+            if progress:
+                progress(row)
+            continue
         previous=None;failures=[];history={};max_position=max_orientation=max_input=max_beat=0.
         thorax_maxima={'endpoint_h':0.,'midpoint_h':0.,'sc_h':0.}
         balance_minimum=None;balance_observations=[]
@@ -155,7 +198,7 @@ def audit_dense(sources,progress=None):
                 for action in evaluator.model.evaluator.actions.values():
                     channel=action['id']
                     if action.get('mode')!='independent' or 'bounds_deg' not in action:continue
-                    if fixture['construction']['type']=='walking_flat' and channel.endswith('.plane'):continue
+                    if fixture.get('construction', {}).get('type')=='walking_flat' and channel.endswith('.plane'):continue
                     max_input=max(max_input,abs(solved['actions'][channel]-previous['actions'][channel]))
             previous=solved
         bounds={'max_step_beats':(.01,max_beat),'max_origin_step_h':(.02,max_position),'max_orientation_step_deg':(5,max_orientation),'max_driving_input_step_deg':(.25,max_input)}

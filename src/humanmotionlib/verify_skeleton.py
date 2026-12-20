@@ -170,6 +170,7 @@ def _matrix_definition_failures(matrix_inputs, canonical_sources,
         if current["sources"].get("mobility") != expected_mobility:
             failures.append(f"run {index} mobility definition differs from stature-scaled canonical source")
         expected_diagnostics = list(canonical_sources["diagnostics"])
+        resolved = None
         snapshot = current.get("consumer_motion")
         if snapshot is not None:
             if consumer_resolver is None:
@@ -185,6 +186,8 @@ def _matrix_definition_failures(matrix_inputs, canonical_sources,
                 except (KeyError, TypeError, ValueError, OSError) as error:
                     failures.append(f"run {index} consumer diagnostic lineage invalid: {error}")
         expected_diagnostics = scale_meter_fields(expected_diagnostics, factor)
+        if snapshot is not None and snapshot.get("document", {}).get("format") == "hml-consumer-motion/v2" and resolved:
+            expected_diagnostics[-1] = resolved
         if current["sources"].get("diagnostics") != expected_diagnostics:
             failures.append(f"run {index} diagnostics differ from stature-scaled canonical definitions")
         if current["sources"].get("review-scene") != canonical_sources["review-scene"]:
@@ -228,7 +231,8 @@ def verify_transforms(prepared,evaluated_samples=None):
         sample = observed[expected["id"]]
         beat = expected["beat"]["numerator"]/expected["beat"]["denominator"]
         report = measure_pose(profile,mobility,sample["frames"],beat,expected["expected_actions"],expected["world_root"])
-        kind = fixtures[expected["fixture"]]["construction"]["type"]
+        fixture = fixtures[expected["fixture"]]
+        kind = fixture.get("construction", {}).get("type")
         if expected["fixture"] in ("neutral","rest") and not report.get("missing"):
             # Literal stored dossier frames, independently of action-solving routines.
             frozen = (neutral_pose if kind=="neutral" else rest_pose)(profile)
@@ -480,7 +484,7 @@ def main(workspace=None):
                 row['visual']={'status':'pending human judgement','page':fixture+'.html','image':f'clean-a/frames/{fixture}/front/00000.png'}
         if args.dense:
             from humanmotionlib.dense_verification import audit_dense
-            result['dense']=audit_dense(prepared['sources'],lambda row:print(f"Dense {row['fixture']}: {row['status']} ({row['samples']} samples)",flush=True))
+            result['dense']=audit_dense(prepared['sources'],lambda row:print(f"Dense {row['fixture']}: {row['status']} ({row['samples']} samples)",flush=True),prepared["samples"],prepared["sampling"])
             if result['dense']['status']!='pass':result['status']='fail'
         if args.dense_floor:
             from humanmotionlib.dense_floor import audit_dense_floor

@@ -2,7 +2,7 @@
 """Continuous-domain floor proof from actual Blender-local mesh vertices."""
 
 from humanmotionlib import math3d as m
-from humanmotionlib.dense_verification import dense_beats
+from humanmotionlib.dense_verification import dense_beats, selected_fixtures
 from humanmotionlib.diagnostics import DiagnosticEvaluator
 from humanmotionlib.geometry import primitive_mesh
 
@@ -40,8 +40,9 @@ def audit_dense_floor(prepared,reference,progress=None):
         if not vertices:raise ValueError('Empty evaluated mesh '+name)
         bounds[name]=([min(v[i] for v in vertices) for i in range(3)],[max(v[i] for v in vertices) for i in range(3)])
     rows=[];allowed=-1e-4*height
-    for fixture in sorted(sources['diagnostics'],key=lambda f:f['id']):
-        times=dense_beats(fixture);worst={};failures=[];exact=bounded=0
+    for fixture in selected_fixtures(sources, prepared.get('sampling')):
+        bpms=tuple(plan['bpm'] for plan in prepared.get('sampling',{}).get(fixture['id'],())) or (60,)
+        times=dense_beats(fixture,bpms);worst={};failures=[];exact=bounded=0
         for beat in times:
             solved=evaluator.evaluate(fixture['id'],beat)
             for name,item in geometry.items():

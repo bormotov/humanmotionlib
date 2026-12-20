@@ -6,7 +6,7 @@ from humanmotionlib.prepared import PackageResourceError, canonical_bytes
 
 def verify_consumer_prepared(value):
     """Re-resolve and reconstruct a consumer preparation before backend launch."""
-    from humanmotionlib.consumer_motion import verify_consumer_snapshot
+    from humanmotionlib.consumer_motion import resolve_consumer_document, verify_consumer_snapshot
     from humanmotionlib.prepare_skeleton import _prepare_sources
     from humanmotionlib.validate import load_sources
 
@@ -24,7 +24,9 @@ def verify_consumer_prepared(value):
                                             profile_id, bpms, stature)
         if resolved["id"] != consumer_id:
             raise ValueError("Consumer identifier does not match prepared sample joins")
-        consumer = {"resolved": resolved, "snapshot": snapshot}
+        fresh = resolve_consumer_document(snapshot['document'], profile_id, base_sources,
+                                          value['source_hashes'], stature_m=stature, bpms=bpms)
+        consumer = {"resolved": resolved, "snapshot": fresh['snapshot']}
         rebuilt = _prepare_sources(profile_id, base_sources,
                                    {"source_hashes": value["source_hashes"]},
                                    stature, (consumer_id,), bpms, consumer)

@@ -81,7 +81,8 @@ def _plain(value: Any) -> Any:
     """Convert a result to a detached JSON-compatible tree."""
     if is_dataclass(value) and not isinstance(value, type):
         return {field.name: _plain(getattr(value, field.name)) for field in fields(value)
-                if not (field.name == "consumer_motion" and getattr(value, field.name) is None)}
+                if not (field.name in {"consumer_motion", "requested_actions", "posture_constraints"}
+                        and getattr(value, field.name) is None)}
     if isinstance(value, Path):
         return str(value.resolve())
     if isinstance(value, Fraction):
@@ -109,6 +110,8 @@ class PoseSample(_Record):
     controls: tuple[str, ...]
     rest_policy: Mapping[str, Any]
     contacts: tuple[Mapping[str, Any], ...]
+    requested_actions: Mapping[str, Any] | None = None
+    posture_constraints: tuple[Mapping[str, Any], ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -364,6 +367,9 @@ def _project(prepared: Mapping[str, Any], workspace: Path, prepared_path: Path) 
             actions=deepcopy(sample["expected_actions"]), fk_deltas=deepcopy(sample["fk_deltas"]),
             world_root=deepcopy(sample["world_root"]), controls=tuple(fixture["controls"]),
             rest_policy=deepcopy(fixture["rest_policy"]), contacts=tuple(deepcopy(sample["contacts"])),
+            requested_actions=deepcopy(sample.get("requested_actions")),
+            posture_constraints=(tuple(deepcopy(sample["posture_constraints"]))
+                                 if "posture_constraints" in sample else None),
         )
         pose_by_id[pose.sample_id] = pose
         poses.append(pose)
@@ -602,9 +608,10 @@ def _build_render_request(actual: Mapping[str, Any], prepared_result: PreparedRe
                 "source_hashes": item["source_hashes"], "surface_sha256": surface["surface_sha256"]})
     native_midpoint_samples = (
         _native_surface_midpoint_samples(actual)
-        if surface_documents and not render_only else []
+        if (surface_documents or any(f.get("kind") == "skeleton-posture-motion"
+                                     for f in actual["sources"]["diagnostics"])) and not render_only else []
     )
-    if surface_documents and not render_only:
+    if native_midpoint_samples or (surface_documents and not render_only):
         from humanmotionlib.character_midpoints import validate_native_midpoint_samples
         validate_native_midpoint_samples(actual, native_midpoint_samples)
     request_payload = {

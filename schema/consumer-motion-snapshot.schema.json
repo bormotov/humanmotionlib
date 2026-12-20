@@ -5,23 +5,66 @@
   "type": "object",
   "properties": {
     "format": { "const": "hml-consumer-motion-snapshot/v1" },
-    "document": { "$ref": "https://humanmotionlib.example/schema/consumer-motion.schema.json" },
+    "document": { "oneOf": [
+      { "$ref": "https://humanmotionlib.example/schema/consumer-motion.schema.json" },
+      { "$ref": "https://humanmotionlib.example/schema/consumer-posture.schema.json" }
+    ] },
     "source_sha256": { "$ref": "#/$defs/sha256" },
-    "resolved_definition": { "$ref": "https://humanmotionlib.example/schema/diagnostic.schema.json" },
+    "resolved_definition": { "oneOf": [
+      { "$ref": "https://humanmotionlib.example/schema/diagnostic.schema.json" },
+      { "$ref": "https://humanmotionlib.example/schema/consumer-posture.schema.json#/properties/motion" }
+    ] },
     "resolved_sha256": { "$ref": "#/$defs/sha256" },
     "base_lineage": {
       "type": "array",
       "items": { "$ref": "#/$defs/base" },
       "minItems": 1
     },
-    "validation": { "$ref": "#/$defs/validation" }
+    "validation": { "oneOf": [
+      { "$ref": "#/$defs/validation" },
+      { "$ref": "#/$defs/postureValidation" }
+    ] },
+    "derived_posture": {
+      "type": "object",
+      "properties": {
+        "stance_width_m": { "type": "number", "minimum": 0 },
+        "contacts": { "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "$ref": "https://humanmotionlib.example/schema/diagnostic.schema.json#/properties/contacts/items" } }
+      },
+      "required": ["stance_width_m", "contacts"], "additionalProperties": false
+    }
   },
   "required": [
     "format", "document", "source_sha256", "resolved_definition", "resolved_sha256",
     "base_lineage", "validation"
   ],
   "additionalProperties": false,
+  "allOf": [{
+    "if": { "properties": { "document": { "properties": { "format": { "const": "hml-consumer-motion/v2" } }, "required": ["format"] } } },
+    "then": { "required": ["derived_posture"], "properties": {
+      "document": { "$ref": "https://humanmotionlib.example/schema/consumer-posture.schema.json" },
+      "resolved_definition": { "$ref": "https://humanmotionlib.example/schema/consumer-posture.schema.json#/properties/motion" },
+      "validation": { "$ref": "#/$defs/postureValidation" }
+    } },
+    "else": { "not": { "required": ["derived_posture"] }, "properties": {
+      "document": { "$ref": "https://humanmotionlib.example/schema/consumer-motion.schema.json" },
+      "resolved_definition": { "$ref": "https://humanmotionlib.example/schema/diagnostic.schema.json" },
+      "validation": { "$ref": "#/$defs/validation" }
+    } }
+  }],
   "$defs": {
+    "postureValidation": {
+      "type": "object",
+      "properties": {
+        "scope": { "const": "consumer-posture-host-preflight/v1" },
+        "stature_m": { "type": "number", "exclusiveMinimum": 0 },
+        "delivered_samples": { "type": "integer", "minimum": 1 },
+        "checked_samples": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "worst_residuals": { "type": "array", "items": { "type": "object" } }
+      },
+      "required": ["scope", "stature_m", "delivered_samples", "checked_samples", "worst_residuals"],
+      "additionalProperties": false
+    },
     "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
     "base": {
       "type": "object",

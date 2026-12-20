@@ -18,6 +18,8 @@ def verify_backend(prepared,evaluated,transforms,contact_history=None):
     expected_attachments={a['id']:(b,a) for b in bodies.values() if b['representation']!='omitted' for a in b['attachments']}
     reports={s['id']:s for s in transforms['samples']}
     prepared_samples={s['id']:s for s in prepared['samples']}
+    posture_ids={f['id'] for f in prepared['sources']['diagnostics']
+                 if f.get('kind')=='skeleton-posture-motion'}
     if contact_history is None:contact_history={}
     reference_scene=None
     for sample in evaluated['samples']:
@@ -31,7 +33,8 @@ def verify_backend(prepared,evaluated,transforms,contact_history=None):
         declared=prepared_samples[sample['id']]
         checks.checks.extend(contact_checks(profile,declared['contacts'],sample.get('attachments',{}),checks.beat,contact_history))
         from humanmotionlib.balance import measure_balance
-        balance=measure_balance(profile,sample,declared['contacts'],checks.beat,report['fixture']=='squat')
+        balance=measure_balance(profile,sample,declared['contacts'],checks.beat,
+                                report['fixture']=='squat' or report['fixture'] in posture_ids)
         checks.checks.extend(balance['checks'])
         if balance['assessment'] is not None: report['static_balance']=balance['assessment']
         root=sample.get('world_root')
