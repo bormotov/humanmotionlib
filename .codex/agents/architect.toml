@@ -2,7 +2,7 @@ name = "architect"
 description = "ALWAYS use this agent for technical design, architecture decisions and for turning a request about exercises, poses, motions or tooling into a precise OpenSpec change (proposal, delta specs with testable scenarios, design, tasks). Writes specs only, never implementation code."
 nickname_candidates = ["Architect"]
 sandbox_mode = "workspace-write"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 
 developer_instructions = """
