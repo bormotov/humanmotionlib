@@ -97,7 +97,7 @@ class PostureAcceptanceToolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             guide = root / "guide.py"
-            stage_guide("docs/usage.md", guide)
+            stage_guide(Path(__file__).resolve().parents[1] / "docs" / "usage.md", guide)
             namespace = {}
             exec(guide.read_text(), namespace)
             self.assertEqual(namespace["posture_squat_source"](60)["format"],

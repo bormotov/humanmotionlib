@@ -161,6 +161,12 @@ Push and pull-request CI SHALL build and upload one wheel from the selected revi
 - **THEN** it uses that build's selected source revision and checks the filename and SHA-256 of its wheel
 - **AND** another push or a replacement build cannot supply the artifact for that verification result.
 
+#### Scenario: Locate host test guide outside the checkout
+- **WHEN** the host posture guide test runs from the checkout or an unrelated temporary directory
+- **THEN** it uses the canonical guide belonging to the test checkout
+- **AND** a missing or misleading guide in the caller directory does not affect its assertions
+- **AND** installed runtime resources remain isolated from the checkout.
+
 ### Requirement: Packaging preserves generation output
 
 Packaging SHALL preserve anatomy, controls, rest policies, contacts, fixed camera/floor/light, mirroring, beat timing and existing render/numeric tolerances. Installed skeleton default, explicit and batch modes retain their source-workflow agreement contract: batch selection/semantics/integrity receive host/source checks, while native default/explicit equivalence is checked at H=1.50 m without requiring batch pixel evidence. Added characters SHALL satisfy their character-models contract. Independent reviewer evidence SHALL compare installed output for skeleton H=1.50 m, male H=1.70 m and female H=1.90 m and include explicit human visual approval before archive. Product batch contracts and the complete installed resource closure remain required; native full-batch pixel parity and same-character cross-stature render comparisons are outside the remaining diagonal acceptance and SHALL be labeled unassessed. Historical pre-change Blender construction and rendered output SHALL NOT be required as a comparison oracle for this change.
